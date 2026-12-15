@@ -14,6 +14,7 @@ namespace AlternativeLaravelCache\Vendors\FileSystem;
 use AlternativeLaravelCache\Vendors\Common\AbstractCachePool;
 use AlternativeLaravelCache\Vendors\Common\Exception\InvalidArgumentException;
 use AlternativeLaravelCache\Vendors\Common\PhpCacheItem;
+use ErrorException;
 use Illuminate\Contracts\Filesystem\FileNotFoundException;
 use Illuminate\Filesystem\Filesystem;
 
@@ -181,10 +182,20 @@ class FilesystemCachePool extends AbstractCachePool
         if ($this->filesystem->put($path, $data, true) === false) {
             return false;
         }
-        if ($this->filePermission !== null) {
-            $this->filesystem->chmod($path, $this->filePermission);
+        if ($this->filePermission === null) {
+            return true;
         }
 
-        return true;
+        try {
+            return $this->filesystem->chmod($path, $this->filePermission) !== false;
+        } catch (ErrorException $e) {
+            // Another process can invalidate the file after put() releases its lock.
+            clearstatcache(true, $path);
+            if (!$this->filesystem->exists($path)) {
+                return false;
+            }
+
+            throw $e;
+        }
     }
 }

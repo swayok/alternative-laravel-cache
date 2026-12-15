@@ -9,6 +9,7 @@ use AlternativeLaravelCache\Vendors\Common\Exception\CachePoolException;
 use AlternativeLaravelCache\Vendors\Common\PhpCacheItem;
 use AlternativeLaravelCache\Vendors\Hierarchy\HierarchicalCachePoolTrait;
 use AlternativeLaravelCache\Vendors\Hierarchy\HierarchicalPoolInterface;
+use ErrorException;
 use Illuminate\Contracts\Filesystem\FileNotFoundException;
 use Illuminate\Filesystem\Filesystem;
 use Psr\Cache\CacheItemInterface;
@@ -244,10 +245,20 @@ class HierarchicalFilesystemCachePool extends AbstractCachePool implements Hiera
         if ($this->filesystem->put($path, $data, true) === false) {
             return false;
         }
-        if ($this->filePermission !== null) {
-            $this->filesystem->chmod($path, $this->filePermission);
+        if ($this->filePermission === null) {
+            return true;
         }
 
-        return true;
+        try {
+            return $this->filesystem->chmod($path, $this->filePermission) !== false;
+        } catch (ErrorException $e) {
+            // Another process can invalidate the file after put() releases its lock.
+            clearstatcache(true, $path);
+            if (!$this->filesystem->exists($path)) {
+                return false;
+            }
+
+            throw $e;
+        }
     }
 }
